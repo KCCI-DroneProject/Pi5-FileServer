@@ -40,6 +40,6 @@ curl -fsS -H "Authorization: Bearer $UPLOAD_TOKEN" \
 
 - 저장소가 공개되어 있으므로 `.env`를 커밋하지 않는다.
 - 같은 네트워크에 있으면 누구나 파일을 받을 수 있다. HTTP만 지원하므로 인터넷에 직접 열지 않는다.
-- 저장소마다 최근 빌드 20개만 남기고 하루에 한 번 지운다. 개수는 `cleanup.sh`의 `KEEP`에서 바꾸고 `make up`을 실행한다. 오래 둘 파일은 따로 받아 둔다.
+- 저장소마다 최근 빌드 15개만 남기고 하루에 한 번 지운다. 개수는 `cleanup.sh`의 `KEEP`에서 바꾸고 `make up`을 실행한다. 오래 둘 파일은 따로 받아 둔다.
 - HTTP로는 지울 수 없다. 직접 지우려면: `docker compose exec fileserver rm -r /data/files/<저장소>/<빌드 번호>`
 - `docker compose down -v`는 올라온 파일을 모두 지운다.
