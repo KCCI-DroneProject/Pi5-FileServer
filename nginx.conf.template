@@ -47,6 +47,8 @@ server {
         index .none;
         autoindex on;
         autoindex_format json;
+        # Pi5-ControlServer의 OTA 화면이 다른 포트에서 버전 목록을 읽는다. 404에도 붙어야 빈 목록을 구분한다.
+        add_header Access-Control-Allow-Origin * always;
     }
 
     location = /health {
