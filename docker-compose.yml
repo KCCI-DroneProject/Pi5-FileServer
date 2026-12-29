@@ -1,0 +1,28 @@
+services:
+  fileserver:
+    build: .
+    image: pi5-fileserver
+    container_name: pi5-fileserver
+    # 죽거나 Pi가 재부팅돼도 다시 뜬다. (make down으로 멈춘 경우는 제외)
+    restart: unless-stopped
+    environment:
+      # 파일 목록의 시각을 한국 시간으로 맞춘다.
+      TZ: KST-9
+      # .env에 없으면 실행하지 않는다. (make up이 만들어 준다)
+      UPLOAD_TOKEN: ${UPLOAD_TOKEN:?.env에 UPLOAD_TOKEN이 없다. make up으로 실행한다}
+      NGINX_ENVSUBST_FILTER: ^UPLOAD_TOKEN$$
+    volumes:
+      # 올라온 파일. 컨테이너를 다시 만들어도 남는다.
+      - files:/data
+    ports:
+      # 8080은 Pi5-SlackBotServer, 8081은 Pi5-JenkinsServer가 쓴다.
+      - "8082:80"
+    # 디스크가 로그로 차지 않게 크기를 제한한다.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  files:

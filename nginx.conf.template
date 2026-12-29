@@ -1,0 +1,39 @@
+# 컨테이너가 시작할 때 ${UPLOAD_TOKEN}만 .env의 값으로 바뀐다. 나머지 $변수는 nginx의 변수다.
+
+# 받기(GET, HEAD)는 누구나, 나머지는 토큰이 있어야 한다.
+# 토큰이 기본 크기(64)보다 길다.
+map_hash_bucket_size 256;
+map "$request_method $http_authorization" $denied {
+    default                        1;
+    "~^(GET|HEAD) "                0;
+    "PUT Bearer ${UPLOAD_TOKEN}"   0;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    root /data/files;
+    # 다 받은 파일만 root로 옮긴다. 같은 볼륨이라 받다 만 파일이 목록에 보이지 않는다.
+    client_body_temp_path /data/tmp;
+    client_max_body_size 512m;
+
+    charset utf-8;
+    autoindex on;
+    autoindex_exact_size off;
+    autoindex_localtime on;
+
+    location / {
+        if ($denied) {
+            return 401;
+        }
+        dav_methods PUT;
+        create_full_put_path on;
+    }
+
+    location = /health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+}

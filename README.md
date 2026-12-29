@@ -1,1 +1,42 @@
 # Pi5-FileServer
+
+K-Drone 팀의 Jenkins 빌드 파일을 모아 두는 파일 서버. Raspberry Pi 5에서 Docker(nginx)로 실행한다.
+
+```
+Jenkins ──PUT(토큰)──▶ Pi5-FileServer ──브라우저, curl──▶ 팀원
+```
+
+## 명령
+
+| 명령 | 설명 |
+| --- | --- |
+| `make up` | 빌드하고 실행. 처음이면 업로드 토큰(`.env`)도 만든다 |
+| `make down` | 중지. 올라온 파일은 남는다 |
+| `make update` | `git pull` 받고 다시 빌드해서 교체한다 |
+| `make logs` / `make status` | 로그 / 상태 보기 |
+| `make token` | 업로드 토큰 보기 |
+
+Docker 권한 오류가 나면 `sudo usermod -aG docker $USER`를 실행하고 다시 로그인한다.
+
+## 받기
+
+브라우저에서 `http://<Pi5 주소>:8082`를 연다. 토큰은 필요 없다.
+
+## 올리기
+
+폴더는 없으면 만들어지고, 같은 경로에 다시 올리면 덮어쓴다. 파일 하나는 512MB까지다.
+
+```bash
+curl -fsS -H "Authorization: Bearer $UPLOAD_TOKEN" \
+     -T build/Debug/KCCI-Drone.elf \
+     http://<Pi5 주소>:8082/STM32-Firmware/12/build/Debug/KCCI-Drone.elf
+```
+
+경로는 `<저장소>/<빌드 번호>/<파일 경로>`로 맞춘다.
+
+## 주의
+
+- 저장소가 공개되어 있으므로 `.env`를 커밋하지 않는다.
+- 같은 네트워크에 있으면 누구나 파일을 받을 수 있다. HTTP만 지원하므로 인터넷에 직접 열지 않는다.
+- 오래된 파일을 자동으로 지우지 않는다. HTTP로는 지울 수 없고 서버에서 직접 지운다: `docker compose exec fileserver rm -r /data/files/<저장소>/<빌드 번호>`
+- `docker compose down -v`는 올라온 파일을 모두 지운다.
