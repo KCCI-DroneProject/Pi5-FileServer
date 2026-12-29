@@ -4,6 +4,8 @@ FROM nginx:1.30
 RUN mkdir -p /data/files /data/tmp && chown -R nginx:nginx /data
 
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+# 이 폴더의 스크립트는 nginx가 뜨기 전에 실행된다. 정리는 그 뒤로 백그라운드에서 계속 돈다.
+COPY cleanup.sh /docker-entrypoint.d/90-cleanup.sh
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS http://127.0.0.1/health
