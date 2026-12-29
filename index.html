@@ -6,41 +6,58 @@
 <title>Pi5-FileServer</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: light dark; --bg: #f6f7f8; --card: #fff; --text: #1c2126; --sub: #626b75; --line: #e1e5e9; --accent: #0b62b8; --error: #b3261e; }
+  :root { color-scheme: light dark; --bg: #f3f5f8; --card: #fff; --text: #18202a; --sub: #5f6b7a; --line: #e4e8ee; --hover: #f5f8fd; --accent: #1f5fd6; --on-accent: #fff; --tint: #e6eefc; --folder: #d9920a; --error: #b3261e; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14171a; --card: #1d2125; --text: #e6e9ec; --sub: #9aa4ae; --line: #30363c; --accent: #74b3f5; --error: #ff8a80; }
+    :root { --bg: #11151b; --card: #1a2029; --text: #e7ebf0; --sub: #98a4b3; --line: #2a323d; --hover: #212936; --accent: #82aeff; --on-accent: #0d1a33; --tint: #22304a; --folder: #f0b440; --error: #ff8a80; }
   }
   * { box-sizing: border-box; }
+  /* 스크롤 막대가 나타나도 화면이 옆으로 밀리지 않게 자리를 비워 둔다. */
+  html { scrollbar-gutter: stable; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 32px 16px; }
-  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-  h1 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
-  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); }
-  tr:last-child td { border-bottom: 0; }
-  th { color: var(--sub); font-size: 13px; font-weight: 500; }
-  td:first-child { overflow-wrap: anywhere; }
-  .size, .time, .zip { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  main { max-width: 1000px; margin: 0 auto; padding: 0 16px 88px; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; gap: 16px; align-items: center; justify-content: space-between; min-height: 80px; padding: 12px 0; background: var(--bg); }
+  h1 { margin: 0; font-size: 20px; line-height: 1.35; font-weight: 600; color: var(--sub); overflow-wrap: anywhere; }
+  h1 a:last-child { color: var(--text); }
+  #actions { flex: none; }
+  a { color: inherit; text-decoration: none; }
+  a:hover { color: var(--accent); text-decoration: underline; }
+  .card { overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { height: 54px; padding: 8px 16px; text-align: left; border-top: 1px solid var(--line); }
+  th { height: 42px; border-top: 0; color: var(--sub); font-size: 13px; font-weight: 500; }
+  tbody tr:hover { background: var(--hover); }
+  td:first-child { font-weight: 500; overflow-wrap: anywhere; }
+  .time { width: 210px; }
+  .size { width: 104px; }
+  .zip { width: 148px; }
   .size, .zip { text-align: right; }
-  .size, .time { color: var(--sub); }
-  button { padding: 5px 12px; border: 1px solid var(--accent); border-radius: 6px; background: transparent; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
-  button:hover:enabled { background: var(--accent); color: var(--card); }
+  .size, .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.size, td.time { color: var(--sub); font-size: 14px; }
+  .name { display: flex; gap: 12px; align-items: center; }
+  .icon { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--sub); stroke-width: 1.6; stroke-linejoin: round; }
+  .icon.dir { fill: var(--folder); stroke: var(--folder); }
+  .latest { flex: none; padding: 1px 8px; border-radius: 99px; background: var(--tint); color: var(--accent); font-size: 12px; }
+  button { height: 34px; padding: 0 13px; border: 0; border-radius: 8px; background: var(--tint); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  button:hover:enabled, #actions button { background: var(--accent); color: var(--on-accent); }
+  #actions button { height: 40px; padding: 0 18px; font-size: 14px; }
+  #actions button:hover:enabled { filter: brightness(1.1); }
   button:disabled { opacity: .5; cursor: default; }
-  #status { min-height: 24px; margin: 12px 0; color: var(--sub); overflow-wrap: anywhere; }
-  #status.error { color: var(--error); }
-  @media (max-width: 600px) { .time { display: none; } th, td { padding: 10px 8px; } }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* 상태 메시지는 화면 아래에 띄워서 표를 밀지 않는다. */
+  #status { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 10px 18px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 14px; overflow-wrap: anywhere; box-shadow: 0 6px 24px #0004; }
+  #status:empty { display: none; }
+  #status.error { background: var(--error); color: var(--card); }
+  @media (max-width: 640px) { .time { display: none; } th, td { padding: 8px 10px; } .size { width: 80px; } .zip { width: 122px; } button { padding: 0 10px; } h1 { font-size: 17px; } }
 </style>
 </head>
 <body>
 <main>
   <header><h1 id="path"></h1><div id="actions"></div></header>
-  <table>
+  <div class="card"><table>
     <thead><tr><th>이름</th><th class="time">올라온 시각</th><th class="size">크기</th><th class="zip"></th></tr></thead>
     <tbody id="rows"></tbody>
-  </table>
-  <p id="status" role="status">불러오는 중…</p>
+  </table></div>
+  <p id="status" role="status"></p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -76,7 +93,7 @@ async function walk(parts, prefix = '') {
   for (const item of await list(parts)) {
     const path = [...parts, item.name];
     if (item.type === 'directory') files.push(...await walk(path, prefix + item.name + '/'));
-    else files.push({ url: toUrl(path), name: prefix + item.name, mtime: new Date(item.mtime) });
+    else files.push({ url: toUrl(path), name: prefix + item.name, size: item.size, mtime: new Date(item.mtime) });
   }
   return files;
 }
@@ -173,17 +190,51 @@ function link(text, href) {
   return a;
 }
 
-function addRow(item) {
+function icon(isDir) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('class', isDir ? 'icon dir' : 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', isDir ? 'M2 5h6l2 2h8v9H2z' : 'M5 2h7l4 4v12H5zM12 2v4h4');
+  svg.append(path);
+  return svg;
+}
+
+// nginx는 폴더 크기를 알려주지 않으므로 안의 파일 크기를 더한다.
+async function showFolderSize(cell, parts) {
+  try {
+    cell.textContent = formatSize((await walk(parts)).reduce((sum, file) => sum + file.size, 0));
+  } catch {
+    cell.textContent = '-';
+  }
+}
+
+function addRow(item, isLatest) {
   const isDir = item.type === 'directory';
   const path = [...here, item.name];
   const row = $('rows').insertRow();
-  row.insertCell().append(link(item.name + (isDir ? '/' : ''), toUrl(path, isDir)));
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.append(icon(isDir), link(item.name, toUrl(path, isDir)));
+  if (isLatest) {
+    const badge = document.createElement('span');
+    badge.className = 'latest';
+    badge.textContent = '최신';
+    name.append(badge);
+  }
+  row.insertCell().append(name);
   const time = row.insertCell();
   time.className = 'time';
   time.textContent = new Date(item.mtime).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
   const size = row.insertCell();
   size.className = 'size';
-  size.textContent = isDir ? '' : formatSize(item.size);
+  if (isDir) {
+    size.textContent = '…';
+    showFolderSize(size, path);
+  } else {
+    size.textContent = formatSize(item.size);
+  }
   const zip = row.insertCell();
   zip.className = 'zip';
   // 저장소 전체는 너무 크므로 빌드 폴더부터 버튼을 붙인다.
@@ -194,14 +245,20 @@ async function main() {
   $('path').append(link('Pi5-FileServer', '/'));
   here.forEach((name, i) => $('path').append(' / ', link(name, toUrl(here.slice(0, i + 1), true))));
   if (here.length) document.title = here.join('/') + ' - Pi5-FileServer';
+  // 버튼 자리는 처음부터 잡아 둔다. 목록을 읽은 뒤에 넣으면 표가 밀린다.
+  const zip = here.length > 1 && zipButton(here);
+  if (zip) {
+    zip.disabled = true;
+    $('actions').append(zip);
+  }
   try {
     const items = await list(here);
     // 빌드 목록은 최신순, 나머지는 폴더 먼저 이름순.
     items.sort((a, b) => here.length === 1
       ? new Date(b.mtime) - new Date(a.mtime) || b.name.localeCompare(a.name, 'ko', { numeric: true })
       : (b.type === 'directory') - (a.type === 'directory') || a.name.localeCompare(b.name, 'ko', { numeric: true }));
-    items.forEach(addRow);
-    if (here.length > 1 && items.length) $('actions').append(zipButton(here));
+    items.forEach((item, i) => addRow(item, here.length === 1 && i === 0));
+    if (zip) zip.disabled = !items.length;
     setStatus(items.length ? '' : '비어 있습니다');
   } catch (e) {
     setStatus('목록을 불러오지 못했습니다: ' + e.message, true);
