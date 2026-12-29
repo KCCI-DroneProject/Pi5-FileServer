@@ -19,9 +19,6 @@ server {
     client_max_body_size 512m;
 
     charset utf-8;
-    autoindex on;
-    autoindex_exact_size off;
-    autoindex_localtime on;
 
     location / {
         if ($denied) {
@@ -29,6 +26,27 @@ server {
         }
         dav_methods PUT;
         create_full_put_path on;
+    }
+
+    # 폴더 주소에는 목록 페이지를 보여준다. 페이지는 /_list/에서 목록을 읽는다.
+    location ~ /$ {
+        if ($denied) {
+            return 401;
+        }
+        root /usr/share/nginx/html;
+        add_header Cache-Control no-cache;
+        rewrite ^ /index.html break;
+    }
+
+    location ^~ /_list/ {
+        if ($denied) {
+            return 401;
+        }
+        alias /data/files/;
+        # 올라온 index.html이 목록을 가리지 않게 한다.
+        index .none;
+        autoindex on;
+        autoindex_format json;
     }
 
     location = /health {

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi5-FileServer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7f8; --card: #fff; --text: #1c2126; --sub: #626b75; --line: #e1e5e9; --accent: #0b62b8; --error: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171a; --card: #1d2125; --text: #e6e9ec; --sub: #9aa4ae; --line: #30363c; --accent: #74b3f5; --error: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--sub); font-size: 13px; font-weight: 500; }
+  td:first-child { overflow-wrap: anywhere; }
+  .size, .time, .zip { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .size, .zip { text-align: right; }
+  .size, .time { color: var(--sub); }
+  button { padding: 5px 12px; border: 1px solid var(--accent); border-radius: 6px; background: transparent; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover:enabled { background: var(--accent); color: var(--card); }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { min-height: 24px; margin: 12px 0; color: var(--sub); overflow-wrap: anywhere; }
+  #status.error { color: var(--error); }
+  @media (max-width: 600px) { .time { display: none; } th, td { padding: 10px 8px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="path"></h1><div id="actions"></div></header>
+  <table>
+    <thead><tr><th>이름</th><th class="time">올라온 시각</th><th class="size">크기</th><th class="zip"></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="status" role="status">불러오는 중…</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// 주소의 폴더 경로. ['STM32-Firmware', '12'] = 저장소, 빌드 번호
+const here = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+
+const toUrl = (parts, isDir) =>
+  '/' + parts.map(encodeURIComponent).join('/') + (isDir && parts.length ? '/' : '');
+
+function setStatus(text, isError = false) {
+  $('status').textContent = text;
+  $('status').className = isError ? 'error' : '';
+}
+
+function formatSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+  return (i ? bytes.toFixed(1) : bytes) + ' ' + units[i];
+}
+
+async function get(url) {
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(res.status === 404 ? '없는 경로입니다' : `서버 오류 (${res.status})`);
+  return res;
+}
+
+const list = async parts => (await get('/_list' + (toUrl(parts, true)))).json();
+
+// 폴더 안의 모든 파일을 하위 폴더까지 찾는다.
+async function walk(parts, prefix = '') {
+  const files = [];
+  for (const item of await list(parts)) {
+    const path = [...parts, item.name];
+    if (item.type === 'directory') files.push(...await walk(path, prefix + item.name + '/'));
+    else files.push({ url: toUrl(path), name: prefix + item.name, mtime: new Date(item.mtime) });
+  }
+  return files;
+}
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1;
+  return n;
+});
+
+function crc32(bytes) {
+  let crc = ~0;
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);
+  return ~crc >>> 0;
+}
+
+// [값, 바이트 수] 목록을 리틀 엔디언으로 잇는다.
+function pack(...fields) {
+  const view = new DataView(new ArrayBuffer(fields.reduce((sum, [, size]) => sum + size, 0)));
+  let at = 0;
+  for (const [value, size] of fields) {
+    size === 4 ? view.setUint32(at, value, true) : view.setUint16(at, value, true);
+    at += size;
+  }
+  return view.buffer;
+}
+
+// ZIP64는 지원하지 않는다. (전체 4GB, 파일 65535개까지)
+async function makeZip(files, onProgress) {
+  const body = [], directory = [];
+  let offset = 0, directorySize = 0;
+  if (files.length > 0xffff) throw new Error('파일이 너무 많습니다');
+
+  for (const [i, file] of files.entries()) {
+    onProgress(i + 1, file.name);
+    const blob = await (await get(file.url)).blob();
+    const crc = crc32(new Uint8Array(await blob.arrayBuffer()));
+    const packed = await new Response(blob.stream().pipeThrough(new CompressionStream('deflate-raw'))).blob();
+    const name = new TextEncoder().encode(file.name);
+    const t = file.mtime;
+    // 버전, UTF-8 이름, deflate, 시각, 날짜, CRC, 압축 크기, 원래 크기, 이름 길이, 추가 필드 길이
+    const common = [
+      [20, 2], [0x0800, 2], [8, 2],
+      [t.getHours() << 11 | t.getMinutes() << 5 | t.getSeconds() >> 1, 2],
+      [Math.max(t.getFullYear() - 1980, 0) << 9 | t.getMonth() + 1 << 5 | t.getDate(), 2],
+      [crc, 4], [packed.size, 4], [blob.size, 4], [name.length, 2], [0, 2],
+    ];
+    const header = pack([0x04034b50, 4], ...common);
+    const entry = pack([0x02014b50, 4], [20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]);
+    body.push(header, name, packed);
+    directory.push(entry, name);
+    offset += header.byteLength + name.length + packed.size;
+    directorySize += entry.byteLength + name.length;
+    if (offset + directorySize > 0xffffffff) throw new Error('4GB가 넘어 ZIP으로 묶을 수 없습니다');
+  }
+
+  const end = pack([0x06054b50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2],
+    [directorySize, 4], [offset, 4], [0, 2]);
+  return new Blob([...body, ...directory, end], { type: 'application/zip' });
+}
+
+async function downloadZip(parts) {
+  const buttons = document.querySelectorAll('button');
+  buttons.forEach(b => b.disabled = true);
+  try {
+    setStatus('파일을 찾는 중…');
+    const files = await walk(parts);
+    if (!files.length) throw new Error('폴더가 비어 있습니다');
+    const zip = await makeZip(files, (n, name) => setStatus(`압축하는 중 ${n}/${files.length}: ${name}`));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(zip);
+    link.download = parts.join('-') + '.zip';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    setStatus(`${link.download} (${formatSize(zip.size)})을 만들었습니다`);
+  } catch (e) {
+    setStatus('ZIP을 만들지 못했습니다: ' + e.message, true);
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+
+function zipButton(parts) {
+  const button = document.createElement('button');
+  button.textContent = 'ZIP으로 받기';
+  button.setAttribute('aria-label', parts.join('/') + ' ZIP으로 받기');
+  button.onclick = () => downloadZip(parts);
+  return button;
+}
+
+function link(text, href) {
+  const a = document.createElement('a');
+  a.textContent = text;
+  a.href = href;
+  return a;
+}
+
+function addRow(item) {
+  const isDir = item.type === 'directory';
+  const path = [...here, item.name];
+  const row = $('rows').insertRow();
+  row.insertCell().append(link(item.name + (isDir ? '/' : ''), toUrl(path, isDir)));
+  const time = row.insertCell();
+  time.className = 'time';
+  time.textContent = new Date(item.mtime).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+  const size = row.insertCell();
+  size.className = 'size';
+  size.textContent = isDir ? '' : formatSize(item.size);
+  const zip = row.insertCell();
+  zip.className = 'zip';
+  // 저장소 전체는 너무 크므로 빌드 폴더부터 버튼을 붙인다.
+  if (isDir && here.length) zip.append(zipButton(path));
+}
+
+async function main() {
+  $('path').append(link('Pi5-FileServer', '/'));
+  here.forEach((name, i) => $('path').append(' / ', link(name, toUrl(here.slice(0, i + 1), true))));
+  if (here.length) document.title = here.join('/') + ' - Pi5-FileServer';
+  try {
+    const items = await list(here);
+    // 빌드 목록은 최신순, 나머지는 폴더 먼저 이름순.
+    items.sort((a, b) => here.length === 1
+      ? new Date(b.mtime) - new Date(a.mtime) || b.name.localeCompare(a.name, 'ko', { numeric: true })
+      : (b.type === 'directory') - (a.type === 'directory') || a.name.localeCompare(b.name, 'ko', { numeric: true }));
+    items.forEach(addRow);
+    if (here.length > 1 && items.length) $('actions').append(zipButton(here));
+    setStatus(items.length ? '' : '비어 있습니다');
+  } catch (e) {
+    setStatus('목록을 불러오지 못했습니다: ' + e.message, true);
+  }
+}
+main();
+</script>
+</body>
+</html>
